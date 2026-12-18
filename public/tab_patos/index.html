@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="es" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>{{title}}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="{{base}}/style.css?v={{version}}" rel="stylesheet">
+</head>
+<body data-base="{{base}}" data-varhost="{{varhost}}" data-neg-id="{{neg_id}}" data-version="{{version}}">
+
+  <div id="app" v-cloak>
+
+    <!-- NOTIFICACIÓN FLOTANTE NO BLOQUEANTE -->
+    <div v-if="toast.visible" class="cyber-toast" :class="{ error: toast.error }">
+      <i class="bi me-1" :class="toast.error ? 'bi-exclamation-triangle-fill' : 'bi-check2-circle'"></i>
+      [[ toast.mensaje ]]
+    </div>
+
+    <!-- BARRA SUPERIOR -->
+    <header class="cyber-header">
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <div class="d-flex align-items-center gap-2">
+          <i class="bi bi-cpu-fill text-info fs-5"></i>
+          <h1 class="cyber-title">CYBER<span style="color:var(--cp-magenta)">//</span>PATO</h1>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <span class="font-mono" style="font-size:0.65rem;" :style="{ color: bdConectada ? 'var(--cp-green)' : 'var(--cp-orange)' }">
+            <i class="bi bi-database-fill"></i> [[ cargandoBD ? 'SYNC...' : (bdConectada ? 'BD OK' : 'LOCAL') ]]
+          </span>
+          <span class="cyber-badge font-mono">MUSCOVY 70D</span>
+        </div>
+      </div>
+
+      <!-- DROPDOWN SELECTOR DE NEGOCIO (reg_neg WHERE borrado_el IS NULL) -->
+      <div class="d-flex align-items-center gap-2" style="max-width: 540px; margin: 0 auto;">
+        <span class="font-mono text-nowrap" style="font-size:0.7rem; color:var(--cp-cyan);">
+          <i class="bi bi-shop-window"></i> NEGOCIO:
+        </span>
+        <select id="selNegocio"
+                v-model.number="negId"
+                @change="cambiarNegocio"
+                :disabled="cargandoBD || negocios.length === 0"
+                class="form-select form-select-sm cyber-select flex-fill">
+          <option v-if="negocios.length === 0" :value="negId">
+            Negocio #[[ negId ]] (sin lista reg_neg)
+          </option>
+          <option v-for="n in negocios" :key="n.neg_id" :value="n.neg_id">
+            #[[ n.neg_id ]] - [[ n.nombre ]][[ n.cod_neg ? ' [' + n.cod_neg + ']' : '' ]]
+          </option>
+        </select>
+      </div>
+    </header>
+
+    <!-- CONTENEDOR PRINCIPAL MÓVIL -->
+    <main class="container-fluid px-3 pt-3" style="max-width: 540px;">
+
+      <!-- PANEL DE PARÁMETROS DEL LOTE -->
+      <section class="cyber-card mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="font-mono small" style="color: var(--cp-yellow);">
+            <i class="bi bi-sliders2"></i> PARÁMETROS LOTE MUSCOVY
+          </span>
+          <span class="font-mono" style="font-size:0.7rem; color:var(--cp-cyan);">
+            [[ lote.codigo || 'NUEVO LOTE' ]] · NEG #[[ negId ]]
+          </span>
+        </div>
+
+        <!-- Fecha de Inicio del Ciclo y Conteo Automático -->
+        <div class="mb-3 p-2" style="background:#080b16; border:1px solid rgba(0,243,255,0.28);">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <label for="inpFechaInicio" class="cyber-label mb-0">
+              <i class="bi bi-calendar-event"></i> Fecha Inicio Ciclo (Día 1)
+            </label>
+            <span class="font-mono fw-bold" style="font-size:0.7rem; color:var(--cp-yellow);">
+              [[ textoConteoCiclo ]]
+            </span>
+          </div>
+          <div class="d-flex gap-2 align-items-center">
+            <input type="date" id="inpFechaInicio" v-model="lote.fecha_inicio" class="form-control cyber-input-sm flex-fill">
+            <button v-if="diaTranscurridoValido && lote.dias !== diaTranscurrido"
+                    type="button"
+                    class="btn btn-sm btn-outline-info font-mono"
+                    style="font-size:0.68rem; white-space:nowrap;"
+                    @click="sincronizarDiaHoy">
+              Usar Día [[ diaTranscurrido ]]
+            </button>
+          </div>
+          <div class="d-flex justify-content-between font-mono text-secondary mt-1" style="font-size:0.65rem;">
+            <span>Saca ([[ lote.dias ]]d): <strong class="text-white">[[ fechaCosechaEstimada ]]</strong></span>
+            <button type="button" class="btn btn-link p-0 text-decoration-none font-mono"
+                    style="font-size:0.66rem; color:var(--cp-magenta);"
+                    @click="iniciarNuevoCicloBD">
+              <i class="bi bi-plus-circle"></i> Nuevo ciclo
+            </button>
+          </div>
+        </div>
+
+        <!-- Cantidad de Patos -->
+        <div class="mb-3">
+          <label for="inpAves" class="cyber-label">
+            <i class="bi bi-123"></i> Cantidad de Patos Muscovy
+          </label>
+          <div class="input-group">
+            <button class="btn btn-outline-info font-mono fw-bold px-3" type="button" @click="ajustarAves(-10)">-10</button>
+            <input type="number" id="inpAves" v-model.number="lote.aves" @change="normalizarParametros" class="form-control cyber-input text-center" min="1" max="20000" inputmode="numeric">
+            <button class="btn btn-outline-info font-mono fw-bold px-3" type="button" @click="ajustarAves(10)">+10</button>
+          </div>
+          <div class="d-flex gap-1 mt-2">
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.aves === 20 }" @click="setAves(20)">20</button>
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.aves === 40 }" @click="setAves(40)">40</button>
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.aves === 50 }" @click="setAves(50)">50</button>
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.aves === 100 }" @click="setAves(100)">100</button>
+          </div>
+        </div>
+
+        <!-- Selector de Sexo / Dimorfismo Sexual -->
+        <div class="mb-3">
+          <label class="cyber-label">
+            <i class="bi bi-gender-ambiguous"></i> Dimorfismo Sexual (Peso Cierre 70d)
+          </label>
+          <div class="d-flex gap-1">
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.sexo === 'X' }" @click="setSexo('X')">
+              MIXTO 50/50 (~3.34kg)
+            </button>
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.sexo === 'M' }" @click="setSexo('M')">
+              MACHOS (4.20kg)
+            </button>
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.sexo === 'H' }" @click="setSexo('H')">
+              HEMBRAS (2.48kg)
+            </button>
+          </div>
+        </div>
+
+        <!-- Días Objetivo (1 - 70 días / 10 semanas) -->
+        <div class="mb-3">
+          <div class="d-flex justify-content-between align-items-center">
+            <label for="inpDias" class="cyber-label mb-1">
+              <i class="bi bi-calendar-range"></i> Días de Crianza (1 - 70 / 10 Sem)
+            </label>
+            <span class="font-mono" style="font-size:0.68rem; color:var(--cp-green);">[[ etapaActivaTexto ]]</span>
+          </div>
+          <input type="number" id="inpDias" v-model.number="lote.dias" @change="normalizarParametros" class="form-control cyber-input text-center mb-2" min="1" max="70" inputmode="numeric">
+          <div class="d-flex gap-1">
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.dias === 49 }" @click="setDias(49)">49d (7 sem)</button>
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.dias === 63 }" @click="setDias(63)">63d (9 sem)</button>
+            <button type="button" class="btn-chip flex-fill" :class="{ active: lote.dias === 70 }" @click="setDias(70)">70d (10 sem)</button>
+          </div>
+        </div>
+
+        <!-- Mortalidad y Ganancia -->
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label for="inpMort" class="cyber-label">% Mortalidad (2-3%)</label>
+            <input type="number" id="inpMort" v-model.number="lote.mort" @change="normalizarParametros" class="form-control cyber-input text-center" min="0" max="99" step="0.5" inputmode="decimal">
+          </div>
+          <div class="col-6">
+            <label for="inpGanancia" class="cyber-label">% Ganancia Ideal</label>
+            <input type="number" id="inpGanancia" v-model.number="lote.ganancia" @change="normalizarParametros" class="form-control cyber-input text-center" min="0" max="500" step="1" inputmode="decimal">
+          </div>
+        </div>
+
+        <!-- Switches Operativos: Mano de Obra y Clima Frío -->
+        <div class="d-grid gap-2 mb-3">
+          <div class="p-2 d-flex align-items-center justify-content-between" style="background:#080b16; border:1px solid rgba(255,0,85,0.3);">
+            <div>
+              <div class="fw-bold small" style="color:var(--cp-text);">Mano de Obra Contratada</div>
+              <div class="font-mono" style="font-size:0.68rem; color:var(--cp-muted);">
+                <span v-if="lote.manoObra" style="color:var(--cp-magenta)">
+                  ON = Cuidador (S/ [[ precioMO.toFixed(2) ]]/día × [[ factorMO ]])
+                </span>
+                <span v-else>OFF = Atención familiar (S/ 0/día)</span>
+              </div>
+            </div>
+            <div class="form-check form-switch m-0">
+              <input class="form-check-input" type="checkbox" role="switch" v-model="lote.manoObra" style="width: 2.6em; height: 1.35em;">
+            </div>
+          </div>
+
+          <div class="p-2 d-flex align-items-center justify-content-between" style="background:#080b16; border:1px solid rgba(0,243,255,0.3);">
+            <div>
+              <div class="fw-bold small" style="color:var(--cp-text);">Clima Frío (Ajuste Máx. -5% Ración)</div>
+              <div class="font-mono" style="font-size:0.68rem; color:var(--cp-muted);">
+                <span v-if="lote.climaFrio" style="color:var(--cp-cyan)">ON = -5% solo si sobra en tolva (nunca -15%)</span>
+                <span v-else>OFF = Ración estándar 100% (calor corporal)</span>
+              </div>
+            </div>
+            <div class="form-check form-switch m-0">
+              <input class="form-check-input switch-cyan" type="checkbox" role="switch" v-model="lote.climaFrio" style="width: 2.6em; height: 1.35em;">
+            </div>
+          </div>
+        </div>
+
+        <!-- BOTÓN GUARDAR PARÁMETROS EN BASE DE DATOS -->
+        <button type="button"
+                class="btn btn-info w-100 font-mono fw-bold text-dark"
+                :disabled="guardandoLote"
+                @click="guardarLoteBD">
+          <i class="bi bi-cloud-arrow-up-fill me-1"></i>
+          [[ guardandoLote ? 'GUARDANDO EN BASE DE DATOS...' : 'GUARDAR CAMPAÑA PATOS EN BD' ]]
+        </button>
+      </section>
+
+      <!-- BOTONES DE REPORTES Y MÓDULOS OPERATIVOS -->
+      <section class="d-grid gap-2">
+        <button type="button" class="btn btn-cyber btn-cyber-cyan" @click="abrirModalResumen">
+          <div>
+            <div style="font-size:0.88rem;"><i class="bi bi-graph-up-arrow me-1"></i> Reporte Financiero y Abono</div>
+            <div class="font-mono fw-normal" style="font-size:0.66rem; opacity:0.85;">Inversión, punto equilibrio, utilidad y recupero</div>
+          </div>
+          <i class="bi bi-chevron-right fs-5"></i>
+        </button>
+
+        <button type="button" class="btn btn-cyber btn-cyber-yellow" @click="abrirModalInsumos">
+          <div>
+            <div style="font-size:0.88rem;"><i class="bi bi-box-seam me-1"></i> Compras, Fases y Agua (3.0 L/kg)</div>
+            <div class="font-mono fw-normal" style="font-size:0.66rem; opacity:0.85;">Bultos 40kg migaja/pelet, patito BB, viruta y agua</div>
+          </div>
+          <i class="bi bi-chevron-right fs-5"></i>
+        </button>
+
+        <button type="button" class="btn btn-cyber btn-cyber-green" @click="abrirModalRacion">
+          <div>
+            <div style="font-size:0.88rem;"><i class="bi bi-droplet-half me-1"></i> Curva Diaria 1-70d y Cierres (10 Sem)</div>
+            <div class="font-mono fw-normal" style="font-size:0.66rem; opacity:0.85;">Ración kg/día, turnos 6am/5pm y 10 cierres semanales</div>
+          </div>
+          <i class="bi bi-chevron-right fs-5"></i>
+        </button>
+
+        <button type="button" class="btn btn-cyber btn-cyber-purple" @click="abrirModalEquipos">
+          <div>
+            <div style="font-size:0.88rem;"><i class="bi bi-tools me-1"></i> Equipos Mínimos y Dosis / Tolva</div>
+            <div class="font-mono fw-normal" style="font-size:0.66rem; opacity:0.85;">Bandejas, tolvas 15kg, campanas con rejilla y área m²</div>
+          </div>
+          <i class="bi bi-chevron-right fs-5"></i>
+        </button>
+
+        <button type="button" class="btn btn-cyber btn-cyber-orange" @click="abrirModalSanidad">
+          <div>
+            <div style="font-size:0.88rem;"><i class="bi bi-shield-plus me-1"></i> Complejo B, Desparasitación y Agua</div>
+            <div class="font-mono fw-normal" style="font-size:0.66rem; opacity:0.85;">Niacina D1-4, cambios fase D22/D50 y antiparasitario</div>
+          </div>
+          <i class="bi bi-chevron-right fs-5"></i>
+        </button>
+
+        <button type="button" class="btn btn-cyber btn-cyber-blue" @click="abrirModalHorarios">
+          <div>
+            <div style="font-size:0.88rem;"><i class="bi bi-clock-history me-1"></i> Horarios, Cortinas, Cama y Vacío</div>
+            <div class="font-mono fw-normal" style="font-size:0.66rem; opacity:0.85;">3 lavados agua, ventilación humedad, rastrillado y 10-14d</div>
+          </div>
+          <i class="bi bi-chevron-right fs-5"></i>
+        </button>
+
+        <button type="button" class="btn btn-cyber btn-cyber-magenta" @click="abrirModalEditar">
+          <div>
+            <div style="font-size:0.88rem;"><i class="bi bi-sliders me-1"></i> Editar Precios y Factores</div>
+            <div class="font-mono fw-normal" style="font-size:0.66rem; opacity:0.85;">Modificar sacos, patito BB, kg vivo, abono y reglas en BD</div>
+          </div>
+          <i class="bi bi-pencil-square fs-5"></i>
+        </button>
+      </section>
+
+    </main>
+
+    <!-- MODAL 1: RESUMEN FINANCIERO -->
+    <div class="modal fade" id="modalResumen" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" style="color:var(--cp-cyan);">
+              <i class="bi bi-graph-up-arrow me-1"></i> Resumen Financiero Patos
+            </h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body" id="bodyResumen"></div>
+          <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-sm btn-outline-warning font-mono" @click="cambiarAModal('modalResumen','modalEditar')">
+              <i class="bi bi-pencil"></i> Editar Precios
+            </button>
+            <button type="button" class="btn btn-sm btn-info font-mono fw-bold" data-bs-dismiss="modal">CERRAR</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 2: INSUMOS Y ETAPAS -->
+    <div class="modal fade" id="modalInsumos" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" style="color:var(--cp-yellow);">
+              <i class="bi bi-box-seam me-1"></i> Insumos, Fases y Agua
+            </h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-2" id="bodyInsumos"></div>
+          <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-sm btn-outline-warning font-mono" @click="cambiarAModal('modalInsumos','modalEditar')">
+              <i class="bi bi-pencil"></i> Modificar Precios
+            </button>
+            <button type="button" class="btn btn-sm btn-warning font-mono fw-bold" data-bs-dismiss="modal">CERRAR</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 3: CURVA DIARIA Y CIERRES SEMANALES -->
+    <div class="modal fade" id="modalRacion" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" style="color:var(--cp-green);">
+              <i class="bi bi-droplet-half me-1"></i> Curva 70d y 10 Semanas
+            </h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-2" id="bodyRacion"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm btn-success font-mono fw-bold w-100" data-bs-dismiss="modal">CERRAR</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 4: EQUIPOS MÍNIMOS -->
+    <div class="modal fade" id="modalEquipos" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" style="color:var(--cp-purple);">
+              <i class="bi bi-tools me-1"></i> Equipos Mínimos y Dosis
+            </h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-2" id="bodyEquipos"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm btn-outline-light font-mono fw-bold w-100" data-bs-dismiss="modal">CERRAR</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 5: SANIDAD Y VITAMINAS -->
+    <div class="modal fade" id="modalSanidad" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" style="color:var(--cp-orange);">
+              <i class="bi bi-shield-plus me-1"></i> Vitaminas y Sanidad
+            </h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-2" id="bodySanidad"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm btn-warning font-mono fw-bold w-100" data-bs-dismiss="modal">CERRAR</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 6: HORARIOS DIARIOS Y VACÍO SANITARIO -->
+    <div class="modal fade" id="modalHorarios" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" style="color:#4da6ff;">
+              <i class="bi bi-clock-history me-1"></i> Horarios, Cama y Vacío
+            </h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-2" id="bodyHorarios"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm btn-primary font-mono fw-bold w-100" data-bs-dismiss="modal">CERRAR</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 7: EDITAR PRECIOS Y FACTORES (PERSISTE EN BD) -->
+    <div class="modal fade" id="modalEditar" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" style="color:var(--cp-magenta);">
+              <i class="bi bi-sliders me-1"></i> Editar Precios (Neg #[[ negId ]])
+            </h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-2">
+            <div class="font-mono text-secondary mb-2 px-1" style="font-size:0.7rem;">
+              Modifica precios unitarios (saco 40kg, patito BB, kg vivo, saco abono, agua) o factores:
+            </div>
+            <div v-for="(item, idx) in insumosEditables" :key="item.cod" class="p-2 mb-2" style="background:#080b16; border:1px solid rgba(0,243,255,0.2);">
+              <div class="d-flex justify-content-between align-items-start mb-1">
+                <div class="fw-bold small text-white">[[ item.nombre ]]</div>
+                <span class="tag-regla">[[ item.cod ]]</span>
+              </div>
+              <div class="row g-2 align-items-center mt-1">
+                <div :class="item.factor !== null ? 'col-6' : 'col-12'">
+                  <label class="font-mono text-secondary" style="font-size:0.65rem;">PRECIO (S/)</label>
+                  <input type="number"
+                         :step="item.cod === 'PAT-AGUA' ? '0.001' : '0.10'"
+                         min="0"
+                         class="form-control cyber-input-sm"
+                         v-model.number="item.precio">
+                </div>
+                <div v-if="item.factor !== null" class="col-6">
+                  <label class="font-mono text-secondary" style="font-size:0.65rem;">
+                    FACTOR ([[ item.regla ]])
+                  </label>
+                  <input type="number"
+                         step="0.001"
+                         min="0"
+                         class="form-control cyber-input-sm"
+                         v-model.number="item.factor">
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-sm btn-outline-secondary font-mono" :disabled="guardandoInsumos" @click="restaurarValores">
+              <i class="bi bi-arrow-counterclockwise"></i> Restaurar
+            </button>
+            <button type="button" class="btn btn-sm btn-danger font-mono fw-bold" :disabled="guardandoInsumos" @click="guardarYVerResumen">
+              <i class="bi bi-check2-circle"></i>
+              [[ guardandoInsumos ? 'GUARDANDO...' : 'GUARDAR Y VER REPORTE' ]]
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Datos iniciales hidratados por Mustache + MeekroDB2 -->
+  <script id="page-data" type="application/json">{{{page_data_json}}}</script>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vue@2.7.16/dist/vue.min.js"></script>
+  <script>Vue.options.delimiters = ['[[', ']]'];</script>
+  <script src="https://cdn.jsdelivr.net/npm/axios@1.7.9/dist/axios.min.js"></script>
+
+  <script src="{{base}}/js/01_state.js?v={{version}}"></script>
+  <script src="{{base}}/js/02_ui_helpers.js?v={{version}}"></script>
+  <script src="{{base}}/js/03_calculo.js?v={{version}}"></script>
+  <script src="{{base}}/js/04_modal_resumen.js?v={{version}}"></script>
+  <script src="{{base}}/js/04_modal_insumos.js?v={{version}}"></script>
+  <script src="{{base}}/js/04_modal_racion.js?v={{version}}"></script>
+  <script src="{{base}}/js/04_modal_guia.js?v={{version}}"></script>
+  <script src="{{base}}/js/05_api_bd.js?v={{version}}"></script>
+  <script src="{{base}}/js/06_main.js?v={{version}}"></script>
+</body>
+</html>
